@@ -31,6 +31,10 @@ export default function BOM() {
   const [newLine, setNewLine] = useState({ ingredientId: '', quantity: '' });
   const [addingLine, setAddingLine] = useState(false);
 
+  const [editingPriceId, setEditingPriceId] = useState(null);
+  const [priceInput, setPriceInput] = useState('');
+  const [priceSaving, setPriceSaving] = useState(false);
+
   // Transactions
   const [sales, setSales] = useState([]);
   const [loadingSales, setLoadingSales] = useState(false);
@@ -149,6 +153,24 @@ export default function BOM() {
     if (!confirm('Remove this ingredient from the recipe?')) return;
     await fetch('/api/bom/line/' + bomId, { method: 'DELETE' });
     await fetchBomForItem(selectedItemId);
+  };
+
+  const startEditPrice = (item) => {
+    setEditingPriceId(item.id);
+    setPriceInput((item.priceCents / 100).toFixed(2));
+  };
+
+  const savePrice = async (id) => {
+    const cents = Math.round(parseFloat(priceInput) * 100);
+    if (isNaN(cents) || cents < 0) { alert('Enter a valid price'); return; }
+    setPriceSaving(true);
+    try {
+      const res = await fetch('/api/items/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ priceCents: cents }) });
+      if (!res.ok) { const e = await res.json(); alert(e.error || 'Failed'); return; }
+      setEditingPriceId(null);
+      await fetchMenuItems();
+    } catch (e) { alert('Failed to save'); }
+    finally { setPriceSaving(false); }
   };
 
   const startEditSale = (sale) => {
@@ -356,7 +378,19 @@ export default function BOM() {
               <>
                 <div style={{ padding: '14px 24px 12px', borderBottom: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                   <span style={{ fontSize: 18, fontWeight: 700 }}>{selectedItem.name}</span>
-                  <span style={{ fontSize: 13, color: '#6b7280' }}>Sell price: ${(selectedItem.priceCents / 100).toFixed(2)}</span>
+                  {editingPriceId === selectedItem.id ? (
+  <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+    <span style={{ fontSize: 13, color: '#6b7280' }}>Sell price: $</span>
+    <input type="number" step="0.01" min="0" value={priceInput} onChange={e => setPriceInput(e.target.value)} style={{ ...inp, width: 80, padding: '4px 8px' }} autoFocus />
+    <button onClick={() => savePrice(selectedItem.id)} disabled={priceSaving} style={{ padding: '5px 12px', background: priceSaving ? '#6ee7b7' : '#059669', color: '#fff', border: 'none', borderRadius: 6, fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>{priceSaving ? '...' : 'Save'}</button>
+    <button onClick={() => setEditingPriceId(null)} style={{ padding: '5px 10px', background: '#fff', border: '1px solid #d1d5db', borderRadius: 6, fontSize: 12, cursor: 'pointer' }}>Cancel</button>
+  </span>
+) : (
+  <span style={{ fontSize: 13, color: '#6b7280', display: 'flex', gap: 8, alignItems: 'center' }}>
+    Sell price: ${(selectedItem.priceCents / 100).toFixed(2)}
+    <button onClick={() => startEditPrice(selectedItem)} style={{ fontSize: 11, padding: '3px 10px', border: '1px solid #93c5fd', borderRadius: 5, background: '#fff', color: '#2563eb', cursor: 'pointer' }}>Edit Price</button>
+  </span>
+)}
                 </div>
                 <div style={{ flex: 1, overflowY: 'auto', padding: '16px 24px' }}>
                   {loadingBom ? <div style={{ color: '#9ca3af' }}>Loading...</div> : (
