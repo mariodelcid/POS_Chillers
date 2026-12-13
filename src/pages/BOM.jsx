@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import Sales from './Sales.jsx';
 
 const inp = {
   padding: '7px 10px', border: '1px solid #d1d5db', borderRadius: 6,
@@ -210,6 +211,7 @@ export default function BOM() {
     { id: 'library', label: 'Ingredient Library' },
     { id: 'bom', label: 'Recipe / BOM Editor' },
     { id: 'transactions', label: 'Transactions' },
+    { id: 'salesreports', label: 'Sales Reports (all days)' },
   ];
 
   return (
@@ -224,6 +226,12 @@ export default function BOM() {
           }}>{tab.label}</button>
         ))}
       </div>
+
+      {activeTab === 'salesreports' && (
+        <div style={{ flex: 1, overflowY: 'auto', background: '#fff' }}>
+          <Sales management />
+        </div>
+      )}
 
       {/* Ingredient Library */}
       {activeTab === 'library' && (

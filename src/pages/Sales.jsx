@@ -24,7 +24,9 @@ function formatDateDisplay(ctDateStr) {
   return m + '/' + d + '/' + y;
 }
 
-export default function Sales() {
+// management=false (regular /sales page): only today's sales (Central Time).
+// management=true (inside /edit): full history, date filters, all days.
+export default function Sales({ management = false }) {
   const [sales, setSales] = useState([]);
   const [purchases, setPurchases] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -36,8 +38,14 @@ export default function Sales() {
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (startDate) params.append('startDate', startDate);
-      if (endDate) params.append('endDate', endDate);
+      if (!management) {
+        const t = getTodayCT();
+        params.append('startDate', t);
+        params.append('endDate', t);
+      } else {
+        if (startDate) params.append('startDate', startDate);
+        if (endDate) params.append('endDate', endDate);
+      }
       const [salesResp, purchasesResp] = await Promise.all([
         fetch('/api/sales?' + params.toString()),
         fetch('/api/purchases?' + params.toString())
@@ -54,7 +62,18 @@ export default function Sales() {
     }
   };
 
-  useEffect(() => { fetchData(); }, [startDate, endDate]);
+  useEffect(() => { fetchData(); }, [startDate, endDate, management]);
+
+  // Regular view: when the day changes (midnight CT), reload so only the new day shows
+  const [ctDay, setCtDay] = useState(getTodayCT());
+  useEffect(() => {
+    if (management) return;
+    const id = setInterval(() => {
+      const t = getTodayCT();
+      if (t !== ctDay) { setCtDay(t); fetchData(); }
+    }, 60000);
+    return () => clearInterval(id);
+  }, [management, ctDay]);
 
   const resetFilters = () => { setStartDate(''); setEndDate(''); };
 
@@ -97,10 +116,10 @@ export default function Sales() {
 
   return (
     <div style={{ padding: 16 }}>
-      <h3 style={{ marginTop: 0 }}>Sales Reports</h3>
+      <h3 style={{ marginTop: 0 }}>{management ? 'Sales Reports' : "Today's Sales — " + formatDateDisplay(today)}</h3>
 
-      {/* Date Filters */}
-      <div style={{ display: 'flex', gap: 16, marginBottom: 24, padding: 16, backgroundColor: '#f8fafc', borderRadius: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      {/* Date Filters (management only) */}
+      {management && <div style={{ display: 'flex', gap: 16, marginBottom: 24, padding: 16, backgroundColor: '#f8fafc', borderRadius: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <label style={{ fontWeight: 600, fontSize: '0.9em' }}>From:</label>
           <input type="date" value={startDate} max={today}
@@ -145,10 +164,10 @@ export default function Sales() {
             </button>
           ))}
         </div>
-      </div>
+      </div>}
 
       {/* Filtered summary banner */}
-      {(startDate || endDate) && (
+      {management && (startDate || endDate) && (
         <div style={{ marginBottom: 24, padding: 16, backgroundColor: '#eff6ff', borderRadius: 8, border: '1px solid #dbeafe' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
             <div style={{ textAlign: 'center' }}>
@@ -183,7 +202,7 @@ export default function Sales() {
         ))}
       </div>
 
-      {sales.length === 0 && !loading && <div style={{ opacity: 0.7 }}>No sales yet for this period.</div>}
+      {sales.length === 0 && !loading && <div style={{ opacity: 0.7 }}>{management ? 'No sales yet for this period.' : 'No sales yet today.'}</div>}
 
       {/* Daily Summary */}
       {activeTab === 'summary' && (
