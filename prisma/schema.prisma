@@ -68,6 +68,7 @@ model Sale {
   changeDueCents       Int?
 
   items SaleItem[]
+  conversationLinks SaleConversationLink[]
 }
 
 model SaleItem {
@@ -114,4 +115,83 @@ model AccountingEntry {
   balance         Int      @default(0)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+// ===================== Audio recording (new tables only) =====================
+
+model AudioSettings {
+  id              Int      @id @default(1)
+  mode            String   @default("auto")   // auto | on | off
+  scheduleJson    String                       // per-weekday windows, Central Time
+  retentionDays   Int      @default(7)
+  businessName    String   @default("Chillers")
+  beforeSeconds   Int      @default(180)
+  afterSeconds    Int      @default(60)
+  preferredMicLabel String?                    // e.g. "USB"; picked automatically when plugged in
+  updatedAt       DateTime @updatedAt
+}
+
+model AudioChunk {
+  id              Int       @id @default(autoincrement())
+  clientChunkId   String    @unique            // set by the tablet, makes retries safe
+  deviceId        String
+  startedAt       DateTime                     // server clock (corrected for tablet clock drift)
+  endedAt         DateTime
+  mimeType        String
+  sizeBytes       Int
+  filePath        String?                      // null after the audio is deleted
+  status          String    @default("uploaded") // uploaded | transcribing | transcribed | failed
+  error           String?
+  attempts        Int       @default(0)
+  audioDeletedAt  DateTime?
+  createdAt       DateTime  @default(now())
+
+  segments TranscriptSegment[]
+
+  @@index([startedAt])
+  @@index([status])
+}
+
+model TranscriptSegment {
+  id        Int      @id @default(autoincrement())
+  chunkId   Int
+  startAt   DateTime
+  endAt     DateTime
+  speaker   String?
+  text      String
+
+  chunk AudioChunk @relation(fields: [chunkId], references: [id])
+  saleLinks SaleConversationLink[]
+
+  @@index([startAt])
+}
+
+model SaleConversationLink {
+  id        Int @id @default(autoincrement())
+  saleId    Int
+  segmentId Int
+
+  sale    Sale              @relation(fields: [saleId], references: [id])
+  segment TranscriptSegment @relation(fields: [segmentId], references: [id])
+
+  @@unique([saleId, segmentId])
+}
+
+model DailySummary {
+  id          Int      @id @default(autoincrement())
+  date        String   @unique                 // YYYY-MM-DD, Central Time
+  json        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model AudioAccessLog {
+  id        Int      @id @default(autoincrement())
+  who       String
+  action    String
+  target    String?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }

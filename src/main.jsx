@@ -7,6 +7,8 @@ import Sales from './pages/Sales.jsx';
 import Packaging from './pages/Packaging.jsx';
 import BOM from './pages/BOM.jsx';
 
+const AudioAdmin = React.lazy(() => import('./pages/AudioAdmin.jsx'));
+
 const router = createBrowserRouter([
   {
     path: '/',
@@ -16,6 +18,7 @@ const router = createBrowserRouter([
       { path: 'sales', element: <Sales /> },
       { path: 'inventory', element: <Packaging /> },
       { path: 'edit', element: <BOM /> },
+      { path: 'admin', element: <React.Suspense fallback={<div style={{ padding: 16 }}>Loading…</div>}><AudioAdmin /></React.Suspense> },
     ],
   },
 ]);

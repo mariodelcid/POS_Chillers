@@ -4,6 +4,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
+import { audioRouter } from './audio/routes.js';
+import { startAudioJobs } from './audio/jobs.js';
 dotenv.config();
 
 const prisma = new PrismaClient();
@@ -13,6 +15,9 @@ app.use(express.json());
 app.use(cors({
   origin: process.env.CLIENT_ORIGIN?.split(',') || '*',
 }));
+
+// Audio recording feature (new). Kept in its own router; checkout routes below are unchanged.
+app.use(audioRouter(prisma));
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString(), uptime: process.uptime() });
@@ -405,3 +410,4 @@ app.get('*', (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => { console.log(`Server listening on ${PORT}`); });
+if (process.env.AUDIO_JOBS !== 'off') startAudioJobs(prisma);

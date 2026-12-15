@@ -13,7 +13,8 @@
     "dev": "concurrently \"npm:dev:server\" \"npm:dev:client\"",
     "build": "npx prisma generate && vite build",
     "start": "node start.js",
-    "postinstall": "npx prisma generate"
+    "postinstall": "npx prisma generate",
+    "test": "vitest run"
   },
   "dependencies": {
     "@prisma/client": "^5.16.2",
@@ -30,5 +31,7 @@
     "react-router-dom": "^6.26.1",
     "vite": "^5.4.1"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "vitest": "^2.1.9"
+  }
 }
