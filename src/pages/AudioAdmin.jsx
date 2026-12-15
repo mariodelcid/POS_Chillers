@@ -173,6 +173,13 @@ function Settings({ api }) {
   const [s, setS] = useState(null);
   const [msg, setMsg] = useState('');
   const [enabledHere, setEnabledHere] = useState(!!localStorage.getItem(RECORDER_KEY_STORAGE));
+  const [recStatus, setRecStatus] = useState(window.__recorderStatus || null);
+  useEffect(() => {
+    const on = () => setRecStatus({ ...window.__recorderStatus });
+    window.addEventListener('recorder-status', on);
+    return () => window.removeEventListener('recorder-status', on);
+  }, []);
+  const [enableMsg, setEnableMsg] = useState('');
   useEffect(() => { api('/api/admin/audio/settings').then((r) => r.json()).then(setS).catch((e) => setMsg(e.message)); }, [api]);
   if (!s) return <div>{msg || 'Loading…'}</div>;
   const setDay = (d, k, v) => setS({ ...s, schedule: { ...s.schedule, [d]: { ...s.schedule[d], [k]: v } } });
@@ -191,7 +198,7 @@ function Settings({ api }) {
       setEnabledHere(true);
       alert('This tablet is now the recorder. The page will reload; allow the microphone when asked.');
       window.location.href = '/';
-    } catch (e) { setMsg(e.message); }
+    } catch (e) { setEnableMsg(e.message); }
   };
   const disableHere = () => { localStorage.removeItem(RECORDER_KEY_STORAGE); setEnabledHere(false); window.location.reload(); };
   const DAY_NAMES = { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' };
@@ -208,6 +215,13 @@ function Settings({ api }) {
           This tablet: {enabledHere ? <b style={{ color: '#059669' }}>recorder enabled</b> : <b>not recording</b>}{' '}
           {enabledHere ? <button style={btn('#6b7280')} onClick={disableHere}>Disable on this tablet</button> : <button style={btn('#059669')} onClick={enableHere}>Make this tablet the recorder</button>}
         </div>
+        {enableMsg && <div style={{ marginTop: 8, color: '#dc2626', fontWeight: 600 }}>{enableMsg}</div>}
+        {enabledHere && recStatus && (
+          <div style={{ marginTop: 8, fontSize: 14, fontWeight: 600, color: recStatus.state === 'recording' ? '#dc2626' : recStatus.state === 'error' ? '#b45309' : '#6b7280' }}>
+            Status right now: {recStatus.state === 'recording' ? '● Recording' : recStatus.state === 'error' ? `Not recording — ${recStatus.message}` : 'Not recording (outside schedule or switched off)'}
+            {recStatus.queued ? ` · ${recStatus.queued} chunk(s) waiting to upload` : ''}
+          </div>
+        )}
       </div>
       <div style={box}>
         <h4 style={{ marginTop: 0 }}>Schedule (Central Time)</h4>

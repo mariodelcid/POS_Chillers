@@ -10,7 +10,7 @@ function useRecorder() {
     let cancelled = false;
     const t = setTimeout(() => {
       import('../recorder/recorder.js')
-        .then((m) => { if (!cancelled) stop = m.startRecorder({ onStatus: setRec }); })
+        .then((m) => { if (!cancelled) stop = m.startRecorder({ onStatus: (st) => { window.__recorderStatus = st; window.dispatchEvent(new Event('recorder-status')); setRec(st); } }); })
         .catch(() => {});
     }, 3000);
     return () => { cancelled = true; clearTimeout(t); if (stop) stop(); };
@@ -18,21 +18,8 @@ function useRecorder() {
   return rec;
 }
 
-function RecIndicator({ rec }) {
-  if (rec.state === 'disabled') return null;
-  const color = rec.state === 'recording' ? '#dc2626' : rec.state === 'error' ? '#f59e0b' : '#9ca3af';
-  const label = rec.state === 'recording' ? 'REC' : rec.state === 'error' ? 'MIC' : 'REC off';
-  return (
-    <span title={rec.message || (rec.queued ? `${rec.queued} audio chunk(s) waiting to upload` : '')}
-      style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 700, color, display: 'flex', alignItems: 'center', gap: 4 }}>
-      <span style={{ width: 8, height: 8, borderRadius: 4, background: color, display: 'inline-block' }} />
-      {label}{rec.queued ? ` · ${rec.queued}` : ''}
-    </span>
-  );
-}
-
 export default function App() {
-  const rec = useRecorder();
+  useRecorder(); // status is shown on the /admin page, not on the POS screen
   return (
     <div style={{ fontFamily: 'system-ui, sans-serif', display: 'flex', flexDirection: 'column', height: '100vh' }}>
       <header style={{ display: 'flex', gap: 16, alignItems: 'center', padding: 12, borderBottom: '1px solid #eee' }}>
@@ -40,7 +27,6 @@ export default function App() {
         <NavLink to="/" style={{ textDecoration: 'none' }} end>POS</NavLink>
         <NavLink to="/inventory" style={{ textDecoration: 'none' }}>Inventory</NavLink>
         <NavLink to="/sales" style={{ textDecoration: 'none' }}>Sales</NavLink>
-        <RecIndicator rec={rec} />
       </header>
       <main style={{ flex: 1, overflow: 'auto' }}><Outlet /></main>
     </div>
