@@ -6,11 +6,11 @@
 //   is closed and saved; recording resumes when the POS comes back.
 import { shouldRecord } from '../../shared/schedule.js';
 import { createUploadQueue, idbStore } from './uploadQueue.js';
+import { decideSilent } from '../../shared/silence.js';
 
 const CHUNK_MS = 5 * 60 * 1000;
 const TICK_MS = 15 * 1000;
 const CONFIG_MS = 60 * 1000;
-const SILENCE_LEVEL = 0.015; // peak RMS below this = nobody talking
 
 export const RECORDER_KEY_STORAGE = 'audioRecorderKey';
 
@@ -39,7 +39,7 @@ export function startRecorder({ onStatus = () => {} } = {}) {
   const mimeType = pickMimeType();
   let config = JSON.parse(localStorage.getItem('audioRecorderConfig') || 'null') || { mode: 'off', schedule: null };
   let stream = null, rec = null, parts = [], chunkStart = 0, rotateTimer = null;
-  let audioCtx = null, analyser = null, levelTimer = null, peak = 0;
+  let audioCtx = null, analyser = null, levelTimer = null, peak = 0, runningSamples = 0, totalSamples = 0;
   let wakeLock = null, stopped = false, lastError = null, retryAfter = 0, queued = 0, recording = false;
 
   const status = () => onStatus({ state: lastError ? 'error' : recording ? 'recording' : 'idle', queued, message: lastError });
@@ -58,6 +58,8 @@ export function startRecorder({ onStatus = () => {} } = {}) {
           'X-Ended-At': String(item.endedAt),
           'X-Client-Now': String(Date.now()),
           'X-Silent': item.silent ? '1' : '0',
+          'X-Peak': String(item.peak ?? ''),
+          'X-Meter-Coverage': String(item.coverage ?? ''),
         },
         body: item.blob,
       });
@@ -104,23 +106,28 @@ export function startRecorder({ onStatus = () => {} } = {}) {
   function startLevelMeter() {
     try {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      // Android starts it "suspended" without a user tap; try now, and again on every tap (see wakeAudio).
+      audioCtx.resume?.().catch(() => {});
       const src = audioCtx.createMediaStreamSource(stream);
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 1024;
       src.connect(analyser);
       const buf = new Float32Array(analyser.fftSize);
       levelTimer = setInterval(() => {
+        totalSamples++;
+        if (audioCtx.state !== 'running') { audioCtx.resume?.().catch(() => {}); return; }
+        runningSamples++;
         analyser.getFloatTimeDomainData(buf);
         let sum = 0;
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         peak = Math.max(peak, Math.sqrt(sum / buf.length));
       }, 500);
-    } catch { peak = 1; /* no meter: treat every chunk as speech */ }
+    } catch { audioCtx = null; /* no meter: decideSilent sees no running samples and keeps the chunk */ }
   }
 
   function startChunk() {
     parts = [];
-    peak = 0;
+    peak = 0; runningSamples = 0; totalSamples = 0;
     chunkStart = Date.now();
     const thisStart = chunkStart;
     const r = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 32000 } : undefined);
@@ -128,11 +135,12 @@ export function startRecorder({ onStatus = () => {} } = {}) {
     r.ondataavailable = (e) => { if (e.data && e.data.size) chunkParts.push(e.data); };
     r.onstop = async () => {
       const endedAt = Date.now();
-      const silent = peak < SILENCE_LEVEL;
+      const meter = { peak, runningSamples, totalSamples };
+      const silent = decideSilent(meter);
       const blob = new Blob(chunkParts, { type: r.mimeType || mimeType || 'audio/webm' });
       if (blob.size > 0 && endedAt - thisStart > 2000) {
         try {
-          await queue.add({ id: `${deviceId}-${thisStart}`, deviceId, startedAt: thisStart, endedAt, mimeType: blob.type, blob, silent });
+          await queue.add({ id: `${deviceId}-${thisStart}`, deviceId, startedAt: thisStart, endedAt, mimeType: blob.type, blob, silent, peak: meter.peak, coverage: meter.totalSamples ? meter.runningSamples / meter.totalSamples : 0 });
         } catch (e) { lastError = 'Could not save audio on tablet'; }
         flush();
       }
@@ -190,7 +198,8 @@ export function startRecorder({ onStatus = () => {} } = {}) {
     else if (!want && recording) end();
   }
 
-  const onVisibility = () => { if (document.visibilityState === 'hidden') end(); else tick(); };
+  const onVisibility = () => { if (document.visibilityState === 'hidden') end(); else { audioCtx?.resume?.().catch(() => {}); tick(); } };
+  const wakeAudio = () => { if (audioCtx && audioCtx.state !== 'running') audioCtx.resume?.().catch(() => {}); };
   const onPageHide = () => end();
   const onOnline = () => flush();
   const onDeviceChange = () => { if (recording) { end(); setTimeout(tick, 1000); } };
@@ -198,6 +207,8 @@ export function startRecorder({ onStatus = () => {} } = {}) {
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('online', onOnline);
+  document.addEventListener('pointerdown', wakeAudio, { passive: true });
+  document.addEventListener('keydown', wakeAudio);
   navigator.mediaDevices.addEventListener?.('devicechange', onDeviceChange);
 
   const tickTimer = setInterval(tick, TICK_MS);
@@ -212,6 +223,8 @@ export function startRecorder({ onStatus = () => {} } = {}) {
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', onPageHide);
     window.removeEventListener('online', onOnline);
+    document.removeEventListener('pointerdown', wakeAudio);
+    document.removeEventListener('keydown', wakeAudio);
     navigator.mediaDevices.removeEventListener?.('devicechange', onDeviceChange);
     end();
   };

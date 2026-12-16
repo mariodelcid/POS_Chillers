@@ -144,6 +144,8 @@ model AudioChunk {
   error           String?
   attempts        Int       @default(0)
   audioDeletedAt  DateTime?
+  clientPeak      Float?                       // loudest level the tablet measured (diagnostics)
+  meterCoverage   Float?                       // share of the chunk the level meter was really running
   createdAt       DateTime  @default(now())
 
   segments TranscriptSegment[]

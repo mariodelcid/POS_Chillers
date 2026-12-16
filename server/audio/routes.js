@@ -40,6 +40,9 @@ export function audioRouter(prisma) {
       const clientEnd = Number(req.headers['x-ended-at']);
       const clientNow = Number(req.headers['x-client-now']);
       const silent = req.headers['x-silent'] === '1';
+      const num = (h) => { const v = Number(req.headers[h]); return Number.isFinite(v) && req.headers[h] !== '' ? v : null; };
+      const clientPeak = num('x-peak');
+      const meterCoverage = num('x-meter-coverage');
       const mimeType = String(req.headers['content-type'] || 'audio/webm').slice(0, 100);
       if (!clientChunkId || !clientStart || !clientEnd || clientEnd <= clientStart) return res.status(422).json({ error: 'Bad chunk details' });
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(422).json({ error: 'Empty chunk' });
@@ -58,6 +61,7 @@ export function audioRouter(prisma) {
       const chunk = await prisma.audioChunk.create({
         data: {
           clientChunkId, deviceId, startedAt, endedAt, mimeType, sizeBytes: req.body.length, filePath,
+          clientPeak, meterCoverage,
           status: silent ? 'transcribed' : 'uploaded', error: silent ? 'silent - not transcribed' : null,
         },
       });
@@ -170,6 +174,19 @@ export function audioRouter(prisma) {
     await prisma.audioChunk.update({ where: { id: Number(req.params.id) }, data: { status: 'uploaded', attempts: 0, error: null } });
     await logAccess(req, 'retry-transcription', req.params.id);
     res.json({ ok: true });
+  });
+
+  // Sends every chunk of a day that was skipped as "silent" back for transcription.
+  r.post('/api/admin/audio/day/retranscribe-silent', async (req, res) => {
+    const date = isDate(req.body?.date) ? req.body.date : null;
+    if (!date) return res.status(400).json({ error: 'date (YYYY-MM-DD) required' });
+    const { start, end } = dayRange(date);
+    const result = await prisma.audioChunk.updateMany({
+      where: { startedAt: { gte: start, lt: end }, error: 'silent - not transcribed', filePath: { not: null } },
+      data: { status: 'uploaded', attempts: 0, error: null },
+    });
+    await logAccess(req, 'retranscribe-silent', `${date} (${result.count})`);
+    res.json({ ok: true, queued: result.count });
   });
 
   r.get('/api/admin/audio/sales/:saleId', async (req, res) => {

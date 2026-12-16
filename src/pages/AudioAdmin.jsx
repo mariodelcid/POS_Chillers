@@ -140,9 +140,20 @@ function Transcripts({ api, date, setDate, focusSegment }) {
     } catch (e) { alert(e.message); }
   };
   const retry = async (id) => { await api(`/api/admin/audio/chunks/${id}/retry`, { method: 'POST' }); alert('Queued for transcription'); };
+  const silentCount = chunks.filter((c) => c.error === 'silent - not transcribed' && c.hasAudio).length;
+  const retranscribeSilent = async () => {
+    if (!window.confirm(`Send ${silentCount} chunk(s) marked silent on ${date} to OpenAI for transcription? This uses OpenAI credit.`)) return;
+    try {
+      const r = await (await api('/api/admin/audio/day/retranscribe-silent', { method: 'POST', body: JSON.stringify({ date }) })).json();
+      alert(`${r.queued} chunk(s) queued. They are transcribed one at a time in the background.`);
+    } catch (e) { alert(e.message); }
+  };
   return (
     <div>
-      <div style={{ marginBottom: 16 }}><input type="date" style={inp} value={date} onChange={(e) => setDate(e.target.value)} /></div>
+      <div style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <input type="date" style={inp} value={date} onChange={(e) => setDate(e.target.value)} />
+        {silentCount > 0 && <button style={btn('#b45309')} onClick={retranscribeSilent}>Transcribe {silentCount} chunk(s) marked silent</button>}
+      </div>
       {err && <div style={{ color: '#dc2626' }}>{err}</div>}
       {chunks.length === 0 && <div style={{ opacity: 0.7 }}>No recordings for {date}.</div>}
       {chunks.map((c) => (
